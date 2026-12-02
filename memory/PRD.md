@@ -99,3 +99,8 @@ Para a funcionalidade de pré-cadastros funcionar, execute o script:
 ### 2024-03-03
 - Migração para Vite
 - Deploy Vercel + Railway funcionando
+
+## 2026-03-13 — Mercado Pago PIX validado em produção
+- Pagamento PIX real (R$ 200, plano mensal) aprovado via link Checkout Pro gerado pela API
+- Webhook recebeu "approved", payment_attempts atualizado, assinatura ativada automaticamente (expira em 30 dias)
+- Pendentes: teste E2E de sessão única sem refresh; domínio verificado no Resend; novo domínio de produção após testes; rotacionar chaves expostas no chat
