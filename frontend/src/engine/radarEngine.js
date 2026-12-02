@@ -15,10 +15,10 @@ export const ORPH = [1, 20, 14, 31, 9, 6, 34, 17];
 
 // Region mappings
 export const REGIOES_MAPEADAS = {
-  "2/3": [2, 11, 20, 14, 21, 25, 30, 36],
-  "6/5": [6, 15, 24, 33, 16, 27, 32],
+  "2/3": [2, 11, 20, 14, 21, 25, 30, 36, 3],
+  "6/5": [6, 15, 24, 33, 16, 27, 32, 0, 5],
   "7/6": [7, 18, 25, 34, 6, 17, 28, 29, 27],
-  "8/3": [8, 26, 35, 0, 3, 12, 30, 17, 25, 28],
+  "8/3": [8, 26, 35, 0, 3, 12, 30, 28],
   "9/4": [9, 18, 27, 36, 13, 31, 22, 29, 19, 4],
   "5": [5, 10, 23, 14, 16, 27, 32]
 };
@@ -109,7 +109,7 @@ export const getSector = (n) => {
  * Get parity info
  */
 export const getParity = (n) => {
-  if (n === 0) return { text: "ZERO", className: "" };
+  if (n === 0) return { text: "ZERO", className: "tag-zero" };
   return n % 2 === 0
     ? { text: "PAR", className: "tag-par" }
     : { text: "IMP", className: "tag-impar" };
@@ -119,10 +119,10 @@ export const getParity = (n) => {
  * Get high/low info
  */
 export const getHighLow = (n) => {
-  if (n === 0) return { text: "ZERO", className: "" };
-  return n >= 19
-    ? { text: "ALTO", className: "tag-alto" }
-    : { text: "BAIXO", className: "tag-baixo" };
+  if (n === 0) return { text: "ZERO", className: "tag-zero" };
+  if (n >= 25) return { text: "ALTO", className: "tag-alto" };
+  if (n >= 13) return { text: "MÉDIO", className: "tag-medio" };
+  return { text: "BAIXO", className: "tag-baixo" };
 };
 
 /**
@@ -263,6 +263,10 @@ export const getTerminalFamily = (terminal) => {
         numbers.push(i);
       }
     }
+  }
+  // 29 also belongs to terminal 2
+  if (terminal === 2 && !numbers.includes(29)) {
+    numbers.push(29);
   }
   return numbers;
 };

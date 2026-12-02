@@ -1,5 +1,5 @@
 """
-RADAR V22 + Método L.O - Main Server
+RADAR V22 + MÃ©todo L.O - Main Server
 FastAPI backend with Supabase REST API
 """
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, BackgroundTasks
@@ -16,10 +16,8 @@ from datetime import datetime, timezone, timedelta
 import re
 import secrets
 import httpx
-from passlib.context import CryptContext
-import pytz
-import resend
-import mercadopago
+from pymongo import MongoClient
+from bson import ObjectId
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -33,8 +31,11 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Password hashing (using bcrypt directly for Python 3.12 compatibility)
+import bcrypt as _bcrypt
+import pytz
+import resend
+import mercadopago
 
 # Brazil timezone
 SAO_PAULO_TZ = pytz.timezone('America/Sao_Paulo')
@@ -62,22 +63,37 @@ mp_sdk = None
 if MERCADO_PAGO_ACCESS_TOKEN:
     mp_sdk = mercadopago.SDK(MERCADO_PAGO_ACCESS_TOKEN)
 
+# MongoDB connection for strategies (optional - graceful if not configured)
+MONGO_URL = os.environ.get('MONGO_URL')
+DB_NAME = os.environ.get('DB_NAME')
+strategies_col = None
+if MONGO_URL and DB_NAME:
+    try:
+        mongo_client = MongoClient(MONGO_URL)
+        mongo_db = mongo_client[DB_NAME]
+        strategies_col = mongo_db['strategies']
+        logger.info(f"[MongoDB] Connected to {DB_NAME}")
+    except Exception as e:
+        logger.warning(f"[MongoDB] Failed to connect: {e}")
+else:
+    logger.warning("[MongoDB] MONGO_URL or DB_NAME not set - strategies disabled")
+
 # Subscription plans configuration (prices in BRL)
 SUBSCRIPTION_PLANS = {
     "monthly": {
-        "title": "Método L.O - Plano Mensal",
+        "title": "MÃ©todo L.O - Plano Mensal",
         "description": "Acesso completo por 30 dias",
         "price": 200.00,
         "days": 30
     },
     "annual": {
-        "title": "Método L.O - Plano Anual",
-        "description": "Acesso completo por 1 ano (2 meses grátis!)",
+        "title": "MÃ©todo L.O - Plano Anual",
+        "description": "Acesso completo por 1 ano (2 meses grÃ¡tis!)",
         "price": 970.00,
         "days": 365
     },
     "lifetime": {
-        "title": "Método L.O - Acesso Vitalício",
+        "title": "MÃ©todo L.O - Acesso VitalÃ­cio",
         "description": "Acesso completo para sempre",
         "price": 1997.00,
         "days": 36500  # 100 years
@@ -88,10 +104,13 @@ SUBSCRIPTION_PLANS = {
 # ============== Helper Functions ==============
 
 def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
+    return _bcrypt.hashpw(password.encode('utf-8'), _bcrypt.gensalt()).decode('utf-8')
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return _bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
+    except Exception:
+        return False
 
 def validate_cpf(cpf: str) -> bool:
     """Validate CPF format and checksum"""
@@ -129,17 +148,17 @@ async def send_new_user_notification(user_email: str, user_name: str, user_cpf: 
         return
     
     try:
-        now_br = datetime.now(SAO_PAULO_TZ).strftime('%d/%m/%Y às %H:%M')
+        now_br = datetime.now(SAO_PAULO_TZ).strftime('%d/%m/%Y Ã s %H:%M')
         
         html_content = f"""
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #1a1a1a; color: #ffffff;">
             <div style="text-align: center; padding: 20px; border-bottom: 2px solid #D4AF37;">
-                <h1 style="color: #D4AF37; margin: 0;">Método L.O</h1>
+                <h1 style="color: #D4AF37; margin: 0;">MÃ©todo L.O</h1>
                 <p style="color: #888; margin-top: 10px;">Novo Cadastro Realizado</p>
             </div>
             
             <div style="padding: 30px 20px;">
-                <h2 style="color: #00ff95; margin-bottom: 20px;">🆕 Novo Usuário Cadastrado!</h2>
+                <h2 style="color: #00ff95; margin-bottom: 20px;">ðŸ†• Novo UsuÃ¡rio Cadastrado!</h2>
                 
                 <table style="width: 100%; border-collapse: collapse;">
                     <tr>
@@ -148,14 +167,14 @@ async def send_new_user_notification(user_email: str, user_name: str, user_cpf: 
                     </tr>
                     <tr>
                         <td style="padding: 10px; border-bottom: 1px solid #333; color: #888;">Nome:</td>
-                        <td style="padding: 10px; border-bottom: 1px solid #333; color: #fff;">{user_name or 'Não informado'}</td>
+                        <td style="padding: 10px; border-bottom: 1px solid #333; color: #fff;">{user_name or 'NÃ£o informado'}</td>
                     </tr>
                     <tr>
                         <td style="padding: 10px; border-bottom: 1px solid #333; color: #888;">CPF:</td>
                         <td style="padding: 10px; border-bottom: 1px solid #333; color: #fff;">{user_cpf or 'Login via Google'}</td>
                     </tr>
                     <tr>
-                        <td style="padding: 10px; border-bottom: 1px solid #333; color: #888;">Método de Cadastro:</td>
+                        <td style="padding: 10px; border-bottom: 1px solid #333; color: #888;">MÃ©todo de Cadastro:</td>
                         <td style="padding: 10px; border-bottom: 1px solid #333; color: #fff;">{auth_method}</td>
                     </tr>
                     <tr>
@@ -165,19 +184,19 @@ async def send_new_user_notification(user_email: str, user_name: str, user_cpf: 
                 </table>
                 
                 <div style="margin-top: 30px; padding: 20px; background-color: #222; border-radius: 8px; border-left: 4px solid #D4AF37;">
-                    <p style="margin: 0; color: #D4AF37;"><strong>⚠️ Ação Necessária:</strong></p>
+                    <p style="margin: 0; color: #D4AF37;"><strong>âš ï¸ AÃ§Ã£o NecessÃ¡ria:</strong></p>
                     <p style="margin: 10px 0 0 0; color: #ccc;">
-                        Acesse o Painel Admin para escolher o plano deste usuário:
-                        <br>• Teste (3, 7, 14 ou 30 dias)
-                        <br>• Mensal
-                        <br>• Anual
-                        <br>• Vitalício
+                        Acesse o Painel Admin para escolher o plano deste usuÃ¡rio:
+                        <br>â€¢ Teste (3, 7, 14 ou 30 dias)
+                        <br>â€¢ Mensal
+                        <br>â€¢ Anual
+                        <br>â€¢ VitalÃ­cio
                     </p>
                 </div>
             </div>
             
             <div style="text-align: center; padding: 20px; border-top: 1px solid #333; color: #666; font-size: 12px;">
-                <p>Este é um email automático do sistema Método L.O</p>
+                <p>Este Ã© um email automÃ¡tico do sistema MÃ©todo L.O</p>
             </div>
         </div>
         """
@@ -185,7 +204,7 @@ async def send_new_user_notification(user_email: str, user_name: str, user_cpf: 
         params = {
             "from": SENDER_EMAIL,
             "to": [ADMIN_EMAIL],
-            "subject": f"🆕 Novo Cadastro - {user_email}",
+            "subject": f"ðŸ†• Novo Cadastro - {user_email}",
             "html": html_content
         }
         
@@ -204,7 +223,7 @@ async def get_emergent_user_data(session_id: str) -> dict:
             headers={"X-Session-ID": session_id}
         )
         if response.status_code != 200:
-            raise HTTPException(status_code=401, detail="Sessão OAuth inválida")
+            raise HTTPException(status_code=401, detail="SessÃ£o OAuth invÃ¡lida")
         return response.json()
 
 
@@ -240,30 +259,47 @@ async def get_current_user_from_request(request: Request):
             session_token = auth_header[7:]
     
     if not session_token:
-        raise HTTPException(status_code=401, detail="Não autenticado")
+        raise HTTPException(status_code=401, detail="NÃ£o autenticado")
     
     sb = get_supabase_admin()
     
     # Find session
     result = sb.table('active_sessions').select('*').eq('session_token', session_token).execute()
     if not result.data:
-        raise HTTPException(status_code=401, detail="Sessão inválida")
+        raise HTTPException(status_code=401, detail="SessÃ£o invÃ¡lida")
     
     session = result.data[0]
     
     # Check expiry
     expires_at = datetime.fromisoformat(session['expires_at'].replace('Z', '+00:00'))
     if expires_at < datetime.now(timezone.utc):
-        raise HTTPException(status_code=401, detail="Sessão expirada")
+        raise HTTPException(status_code=401, detail="SessÃ£o expirada")
     
     # Get user
     user_result = sb.table('users').select('*').eq('id', session['user_id']).execute()
     if not user_result.data:
-        raise HTTPException(status_code=401, detail="Usuário não encontrado")
+        raise HTTPException(status_code=401, detail="UsuÃ¡rio nÃ£o encontrado")
     
     user = user_result.data[0]
     if not user.get('is_active', True):
         raise HTTPException(status_code=403, detail="Conta desativada")
+    
+    # Check subscription expiry (auto-block if expired)
+    if user.get('role') != 'admin':
+        sub_result = sb.table('subscriptions').select('current_period_end,status').eq('user_id', user['id']).execute()
+        if sub_result.data:
+            sub = sub_result.data[0]
+            period_end = sub.get('current_period_end')
+            if period_end:
+                try:
+                    end_date = datetime.fromisoformat(period_end.replace('Z', '+00:00'))
+                    if end_date < datetime.now(timezone.utc):
+                        # Auto-deactivate expired user
+                        sb.table('users').update({'is_active': False}).eq('id', user['id']).execute()
+                        sb.table('subscriptions').update({'status': 'expired'}).eq('user_id', user['id']).execute()
+                        raise HTTPException(status_code=403, detail="Assinatura vencida")
+                except (ValueError, TypeError):
+                    pass
     
     return user, session
 
@@ -272,6 +308,44 @@ async def get_current_user_from_request(request: Request):
 
 app = FastAPI(title="RADAR V22 API", version="1.0.0")
 api_router = APIRouter(prefix="/api")
+
+# Background task: auto-block expired subscriptions every 5 minutes
+async def check_expired_subscriptions():
+    """Periodically check and deactivate users with expired subscriptions"""
+    while True:
+        try:
+            await asyncio.sleep(300)  # 5 minutes
+            sb = get_supabase_admin()
+            now = datetime.now(timezone.utc).isoformat()
+            
+            # Get all active subscriptions that have expired
+            subs = sb.table('subscriptions').select('user_id,current_period_end,status').neq('status', 'expired').execute()
+            
+            for sub in (subs.data or []):
+                period_end = sub.get('current_period_end')
+                if not period_end:
+                    continue
+                try:
+                    end_date = datetime.fromisoformat(period_end.replace('Z', '+00:00'))
+                    if end_date < datetime.now(timezone.utc):
+                        user_id = sub['user_id']
+                        # Check if user is admin (don't block admins)
+                        user_result = sb.table('users').select('role').eq('id', user_id).execute()
+                        if user_result.data and user_result.data[0].get('role') == 'admin':
+                            continue
+                        # Deactivate user and mark subscription expired
+                        sb.table('users').update({'is_active': False}).eq('id', user_id).execute()
+                        sb.table('subscriptions').update({'status': 'expired'}).eq('user_id', user_id).execute()
+                        logger.info(f"[Auto-block] Expired subscription for user {user_id}")
+                except (ValueError, TypeError):
+                    continue
+        except Exception as e:
+            logger.error(f"[Auto-block] Error: {e}")
+            await asyncio.sleep(60)
+
+@app.on_event("startup")
+async def startup_event():
+    asyncio.create_task(check_expired_subscriptions())
 
 
 # ============== Pydantic Models ==============
@@ -379,7 +453,7 @@ async def apply_pending_subscription(sb, user_id: str, email: str):
 async def register_cpf(request: CPFRegisterRequest):
     """Register a new user with CPF"""
     if not validate_cpf(request.cpf):
-        raise HTTPException(status_code=400, detail="CPF inválido")
+        raise HTTPException(status_code=400, detail="CPF invÃ¡lido")
     
     formatted_cpf = format_cpf(request.cpf)
     cpf_clean = re.sub(r'[^0-9]', '', request.cpf)
@@ -392,12 +466,17 @@ async def register_cpf(request: CPFRegisterRequest):
     # Check if CPF exists
     existing = sb.table('users').select('id').eq('cpf', formatted_cpf).execute()
     if existing.data:
-        raise HTTPException(status_code=400, detail="CPF já cadastrado")
+        raise HTTPException(status_code=400, detail="CPF jÃ¡ cadastrado")
     
     # Check if email exists
     existing = sb.table('users').select('id').eq('email', request.email).execute()
     if existing.data:
-        raise HTTPException(status_code=400, detail="Email já cadastrado")
+        raise HTTPException(status_code=400, detail="Email jÃ¡ cadastrado")
+    
+    # Check if email is pre-registered (whitelist mode)
+    pending = sb.table('pending_subscriptions').select('id').eq('email', request.email.lower()).execute()
+    if not pending.data:
+        raise HTTPException(status_code=403, detail="Acesso restrito. Seu email nÃ£o estÃ¡ autorizado. Entre em contato com o administrador.")
     
     # Create user
     password_hash = get_password_hash(request.password)
@@ -437,9 +516,9 @@ async def register_cpf(request: CPFRegisterRequest):
             auth_method="CPF/Senha"
         )
     
-    message = "Usuário criado com sucesso"
+    message = "UsuÃ¡rio criado com sucesso"
     if applied_pending:
-        message = f"Usuário criado com assinatura {applied_pending['subscription_type']} pré-configurada"
+        message = f"UsuÃ¡rio criado com assinatura {applied_pending['subscription_type']} prÃ©-configurada"
     
     return {"message": message, "user_id": user['id']}
 
@@ -530,7 +609,7 @@ async def login_google(request: GoogleAuthRequest, response: Response):
     picture = emergent_data.get("picture")
     
     if not email:
-        raise HTTPException(status_code=400, detail="Email não fornecido pelo Google")
+        raise HTTPException(status_code=400, detail="Email nÃ£o fornecido pelo Google")
     
     sb = get_supabase_admin()
     
@@ -543,6 +622,11 @@ async def login_google(request: GoogleAuthRequest, response: Response):
     
     applied_pending = None
     if not result.data:
+        # Check if email is pre-registered (whitelist mode)
+        pending = sb.table('pending_subscriptions').select('id').eq('email', email.lower()).execute()
+        if not pending.data:
+            raise HTTPException(status_code=403, detail="Acesso restrito. Seu email nÃ£o estÃ¡ autorizado. Entre em contato com o administrador.")
+        
         # Create new user
         user_data = {
             'email': email.lower(),
@@ -693,7 +777,7 @@ async def change_password(request: Request, body: ChangePasswordRequest):
     # Verify current password
     user_data = sb.table('users').select('password_hash').eq('id', user['id']).execute()
     if not user_data.data:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+        raise HTTPException(status_code=404, detail="UsuÃ¡rio nÃ£o encontrado")
     
     if not verify_password(body.current_password, user_data.data[0]['password_hash']):
         raise HTTPException(status_code=401, detail="Senha atual incorreta")
@@ -788,7 +872,7 @@ async def send_heartbeat(request: Request, body: HeartbeatRequest):
             "seconds_used": total_seconds,
             "seconds_limit": daily_limit,
             "seconds_remaining": 0,
-            "message": "Limite diário de uso atingido"
+            "message": "Limite diÃ¡rio de uso atingido"
         }
     
     # Record heartbeat
@@ -841,45 +925,46 @@ async def admin_list_users(request: Request):
     sb = get_supabase_admin()
     today = get_today_date_br()
     
+    # Bulk fetch all data in 6 queries instead of 5 per user
     users_result = sb.table('users').select('*').order('created_at', desc=True).execute()
+    subs_result = sb.table('subscriptions').select('*').execute()
+    limits_result = sb.table('usage_limits').select('user_id,daily_seconds_limit').execute()
+    heartbeats_result = sb.table('usage_heartbeats').select('user_id,seconds').eq('day_date', today).execute()
+    flags_result = sb.table('feature_flags').select('user_id,api_enabled').execute()
+    sessions_result = sb.table('active_sessions').select('*').execute()
+    
+    # Index by user_id for fast lookup
+    subs_map = {s['user_id']: s for s in subs_result.data}
+    limits_map = {l['user_id']: l['daily_seconds_limit'] for l in limits_result.data}
+    flags_map = {f['user_id']: f['api_enabled'] for f in flags_result.data}
+    sessions_map = {s['user_id']: s for s in sessions_result.data}
+    
+    # Sum heartbeats per user
+    heartbeats_map = {}
+    for h in heartbeats_result.data:
+        uid = h['user_id']
+        heartbeats_map[uid] = heartbeats_map.get(uid, 0) + h['seconds']
     
     user_list = []
     for u in users_result.data:
-        # Get subscription
-        sub_result = sb.table('subscriptions').select('*').eq('user_id', u['id']).execute()
-        sub = sub_result.data[0] if sub_result.data else None
-        sub_status = sub['status'] if sub else 'none'
-        
-        # Get usage limit
-        limit = sb.table('usage_limits').select('daily_seconds_limit').eq('user_id', u['id']).execute()
-        daily_limit = limit.data[0]['daily_seconds_limit'] if limit.data else 7200
-        
-        # Get today's usage
-        heartbeats = sb.table('usage_heartbeats').select('seconds').eq('user_id', u['id']).eq('day_date', today).execute()
-        seconds_used = sum(h['seconds'] for h in heartbeats.data) if heartbeats.data else 0
-        
-        # Get feature flags
-        flags = sb.table('feature_flags').select('api_enabled').eq('user_id', u['id']).execute()
-        api_enabled = flags.data[0]['api_enabled'] if flags.data else False
-        
-        # Get active session
-        session = sb.table('active_sessions').select('*').eq('user_id', u['id']).execute()
-        active_session = session.data[0] if session.data else None
+        uid = u['id']
+        sub = subs_map.get(uid)
+        session = sessions_map.get(uid)
         
         user_list.append({
-            "id": u['id'],
+            "id": uid,
             "cpf": u.get('cpf'),
             "email": u['email'],
             "name": u.get('name'),
             "role": u.get('role', 'user'),
             "is_active": u.get('is_active', True),
-            "subscription_status": sub_status,
+            "subscription_status": sub['status'] if sub else 'none',
             "subscription_end": sub.get('current_period_end') if sub else None,
-            "daily_seconds_limit": daily_limit,
-            "seconds_used_today": seconds_used,
-            "api_enabled": api_enabled,
-            "last_activity": active_session['last_seen_at'] if active_session else None,
-            "device_label": active_session['device_label'] if active_session else None,
+            "daily_seconds_limit": limits_map.get(uid, 7200),
+            "seconds_used_today": heartbeats_map.get(uid, 0),
+            "api_enabled": flags_map.get(uid, False),
+            "last_activity": session['last_seen_at'] if session else None,
+            "device_label": session['device_label'] if session else None,
             "created_at": u.get('created_at')
         })
     
@@ -953,7 +1038,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, request: Reques
         else:
             sb.table('feature_flags').insert({'user_id': user_id, 'api_enabled': body.api_enabled}).execute()
     
-    return {"message": "Usuário atualizado com sucesso"}
+    return {"message": "UsuÃ¡rio atualizado com sucesso"}
 
 
 @api_router.post("/admin/users/{user_id}/simulate-payment")
@@ -994,7 +1079,7 @@ async def admin_invalidate_sessions(user_id: str, request: Request):
     sb = get_supabase_admin()
     sb.table('active_sessions').delete().eq('user_id', user_id).execute()
     
-    return {"message": "Sessões invalidadas"}
+    return {"message": "SessÃµes invalidadas"}
 
 
 # ============== Pending Subscriptions Routes ==============
@@ -1014,7 +1099,7 @@ async def admin_list_pending_subscriptions(request: Request):
         if 'PGRST205' in str(e) or 'pending_subscriptions' in str(e):
             raise HTTPException(
                 status_code=503, 
-                detail="Tabela de pré-cadastros não encontrada. Execute o script SQL: /app/backend/sql/03_pending_subscriptions.sql no Supabase."
+                detail="Tabela de prÃ©-cadastros nÃ£o encontrada. Execute o script SQL: /app/backend/sql/03_pending_subscriptions.sql no Supabase."
             )
         raise
 
@@ -1032,12 +1117,12 @@ async def admin_create_pending_subscription(body: PendingSubscriptionCreate, req
         # Check if email already has a pending subscription
         existing_pending = sb.table('pending_subscriptions').select('id').eq('email', body.email.lower()).execute()
         if existing_pending.data:
-            raise HTTPException(status_code=400, detail="Este email já tem uma assinatura pendente configurada")
+            raise HTTPException(status_code=400, detail="Este email jÃ¡ tem uma assinatura pendente configurada")
         
         # Check if user already exists
         existing_user = sb.table('users').select('id').eq('email', body.email.lower()).execute()
         if existing_user.data:
-            raise HTTPException(status_code=400, detail="Este email já está cadastrado no sistema. Use o painel de usuários para gerenciar.")
+            raise HTTPException(status_code=400, detail="Este email jÃ¡ estÃ¡ cadastrado no sistema. Use o painel de usuÃ¡rios para gerenciar.")
         
         # Create pending subscription
         pending_data = {
@@ -1051,14 +1136,14 @@ async def admin_create_pending_subscription(body: PendingSubscriptionCreate, req
         
         result = sb.table('pending_subscriptions').insert(pending_data).execute()
         
-        return {"message": "Pré-cadastro criado com sucesso", "pending_subscription": result.data[0] if result.data else None}
+        return {"message": "PrÃ©-cadastro criado com sucesso", "pending_subscription": result.data[0] if result.data else None}
     except HTTPException:
         raise
     except Exception as e:
         if 'PGRST205' in str(e) or 'pending_subscriptions' in str(e):
             raise HTTPException(
                 status_code=503, 
-                detail="Tabela de pré-cadastros não encontrada. Execute o script SQL: /app/backend/sql/03_pending_subscriptions.sql no Supabase."
+                detail="Tabela de prÃ©-cadastros nÃ£o encontrada. Execute o script SQL: /app/backend/sql/03_pending_subscriptions.sql no Supabase."
             )
         raise
 
@@ -1073,7 +1158,7 @@ async def admin_delete_pending_subscription(pending_id: str, request: Request):
     sb = get_supabase_admin()
     sb.table('pending_subscriptions').delete().eq('id', pending_id).execute()
     
-    return {"message": "Pré-cadastro removido"}
+    return {"message": "PrÃ©-cadastro removido"}
 
 
 # ============== Blacklist Routes ==============
@@ -1091,7 +1176,7 @@ async def admin_list_blacklist(request: Request):
         return {"blacklist": result.data or []}
     except Exception as e:
         if 'PGRST205' in str(e):
-            return {"blacklist": [], "message": "Tabela não existe. Execute o SQL 06_blacklist.sql"}
+            return {"blacklist": [], "message": "Tabela nÃ£o existe. Execute o SQL 06_blacklist.sql"}
         raise
 
 
@@ -1109,7 +1194,7 @@ async def admin_add_to_blacklist(body: BlacklistRequest, request: Request):
     value = body.value.lower().strip() if body.type == 'email' else re.sub(r'[^0-9]', '', body.value)
     
     if not value:
-        raise HTTPException(status_code=400, detail="Valor inválido")
+        raise HTTPException(status_code=400, detail="Valor invÃ¡lido")
     
     sb = get_supabase_admin()
     
@@ -1117,7 +1202,7 @@ async def admin_add_to_blacklist(body: BlacklistRequest, request: Request):
         # Check if already exists
         existing = sb.table('blacklist').select('id').eq('type', body.type).eq('value', value).execute()
         if existing.data:
-            raise HTTPException(status_code=400, detail="Este valor já está na lista negra")
+            raise HTTPException(status_code=400, detail="Este valor jÃ¡ estÃ¡ na lista negra")
         
         # Add to blacklist
         result = sb.table('blacklist').insert({
@@ -1146,13 +1231,13 @@ async def admin_add_to_blacklist(body: BlacklistRequest, request: Request):
                 sb.table('users').update({'is_active': False}).eq('id', user_id).execute()
                 sb.table('active_sessions').delete().eq('user_id', user_id).execute()
         
-        return {"message": f"{body.type.upper()} adicionado à lista negra", "blacklist_entry": result.data[0] if result.data else None}
+        return {"message": f"{body.type.upper()} adicionado Ã  lista negra", "blacklist_entry": result.data[0] if result.data else None}
     
     except HTTPException:
         raise
     except Exception as e:
         if 'PGRST205' in str(e):
-            raise HTTPException(status_code=503, detail="Tabela blacklist não existe. Execute o SQL 06_blacklist.sql")
+            raise HTTPException(status_code=503, detail="Tabela blacklist nÃ£o existe. Execute o SQL 06_blacklist.sql")
         raise
 
 
@@ -1167,6 +1252,99 @@ async def admin_remove_from_blacklist(blacklist_id: str, request: Request):
     sb.table('blacklist').delete().eq('id', blacklist_id).execute()
     
     return {"message": "Removido da lista negra"}
+
+
+
+# ============== Strategy Routes (Supabase with MongoDB fallback) ==============
+
+def _use_supabase_strategies():
+    """Check if we should use Supabase for strategies (when MongoDB is not available)"""
+    return strategies_col is None and is_supabase_configured()
+
+@api_router.get("/strategies")
+async def list_strategies(request: Request):
+    """List all strategies - any authenticated user can read"""
+    await get_current_user_from_request(request)
+    if _use_supabase_strategies():
+        try:
+            sb = get_supabase_admin()
+            result = sb.table('strategies').select('*').execute()
+            return result.data or []
+        except Exception as e:
+            logger.warning(f"Supabase strategies error: {e}")
+            return []
+    if strategies_col is None:
+        return []
+    docs = list(strategies_col.find())
+    result = []
+    for d in docs:
+        d['id'] = str(d['_id'])
+        del d['_id']
+        result.append(d)
+    return result
+
+@api_router.post("/strategies")
+async def create_strategy(request: Request):
+    """Create a strategy - admin only"""
+    user, _ = await get_current_user_from_request(request)
+    if user.get('role') != 'admin':
+        raise HTTPException(status_code=403, detail="Apenas admin")
+    body = await request.json()
+    doc = {
+        'name': body.get('name', 'Sem nome'),
+        'triggerNums': body.get('triggerNums', []),
+        'entryNums': body.get('entryNums', []),
+        'active': body.get('active', True),
+        'created_at': datetime.now(timezone.utc).isoformat(),
+    }
+    if _use_supabase_strategies():
+        sb = get_supabase_admin()
+        result = sb.table('strategies').insert(doc).execute()
+        return result.data[0] if result.data else doc
+    if strategies_col is None:
+        raise HTTPException(status_code=503, detail="Banco de dados nÃ£o configurado")
+    result = strategies_col.insert_one(doc)
+    doc['id'] = str(result.inserted_id)
+    del doc['_id']
+    return doc
+
+@api_router.put("/strategies/{strategy_id}")
+async def update_strategy(strategy_id: str, request: Request):
+    """Update a strategy - admin only"""
+    user, _ = await get_current_user_from_request(request)
+    if user.get('role') != 'admin':
+        raise HTTPException(status_code=403, detail="Apenas admin")
+    body = await request.json()
+    update = {}
+    if 'name' in body: update['name'] = body['name']
+    if 'triggerNums' in body: update['triggerNums'] = body['triggerNums']
+    if 'entryNums' in body: update['entryNums'] = body['entryNums']
+    if 'active' in body: update['active'] = body['active']
+    if not update:
+        raise HTTPException(status_code=400, detail="Nada para atualizar")
+    if _use_supabase_strategies():
+        sb = get_supabase_admin()
+        sb.table('strategies').update(update).eq('id', strategy_id).execute()
+        return {"message": "Atualizado"}
+    if strategies_col is None:
+        raise HTTPException(status_code=503, detail="Banco de dados nÃ£o configurado")
+    strategies_col.update_one({'_id': ObjectId(strategy_id)}, {'$set': update})
+    return {"message": "Atualizado"}
+
+@api_router.delete("/strategies/{strategy_id}")
+async def delete_strategy(strategy_id: str, request: Request):
+    """Delete a strategy - admin only"""
+    user, _ = await get_current_user_from_request(request)
+    if user.get('role') != 'admin':
+        raise HTTPException(status_code=403, detail="Apenas admin")
+    if _use_supabase_strategies():
+        sb = get_supabase_admin()
+        sb.table('strategies').delete().eq('id', strategy_id).execute()
+        return {"message": "Removido"}
+    if strategies_col is None:
+        raise HTTPException(status_code=503, detail="Banco de dados nÃ£o configurado")
+    strategies_col.delete_one({'_id': ObjectId(strategy_id)})
+    return {"message": "Removido"}
 
 
 # ============== Payment Routes (Mercado Pago) ==============
@@ -1206,19 +1384,21 @@ async def get_payment_plans():
 async def create_payment_preference(body: CreatePaymentRequest, request: Request):
     """Create a Mercado Pago payment preference"""
     if not mp_sdk:
-        raise HTTPException(status_code=503, detail="Mercado Pago não configurado")
+        raise HTTPException(status_code=503, detail="Mercado Pago nÃ£o configurado")
     
     user, _ = await get_current_user_from_request(request)
     
     plan = SUBSCRIPTION_PLANS.get(body.plan_type)
     if not plan:
-        raise HTTPException(status_code=400, detail="Plano inválido")
+        raise HTTPException(status_code=400, detail="Plano invÃ¡lido")
     
     # Create unique reference for this payment
     external_reference = f"{user['id']}_{body.plan_type}_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
     
     # Base URL for redirects (will be updated for production)
-    base_url = os.environ.get('FRONTEND_URL', 'https://metodol-o.vercel.app')
+    base_url = os.environ.get('FRONTEND_URL')
+    if not base_url:
+        raise HTTPException(status_code=500, detail="FRONTEND_URL nÃ£o configurado")
     
     preference_data = {
         "items": [
@@ -1247,7 +1427,7 @@ async def create_payment_preference(body: CreatePaymentRequest, request: Request
             "pending": f"{base_url}/pagamento/pendente"
         },
         "auto_return": "approved",
-        "notification_url": f"{os.environ.get('BACKEND_URL', 'https://radar-management.preview.emergentagent.com')}/api/payments/webhook",
+        "notification_url": f"{os.environ.get('BACKEND_URL')}/api/payments/webhook",
         "statement_descriptor": "METODO LO",
         "metadata": {
             "user_id": user['id'],
@@ -1285,7 +1465,7 @@ async def create_payment_preference(body: CreatePaymentRequest, request: Request
             }
         else:
             logger.error(f"Mercado Pago error: {result}")
-            raise HTTPException(status_code=400, detail="Erro ao criar preferência de pagamento")
+            raise HTTPException(status_code=400, detail="Erro ao criar preferÃªncia de pagamento")
     
     except HTTPException:
         raise
@@ -1401,17 +1581,17 @@ async def send_payment_notification(user_email: str, user_name: str, plan_type: 
     
     try:
         plan = SUBSCRIPTION_PLANS.get(plan_type, {})
-        now_br = datetime.now(SAO_PAULO_TZ).strftime('%d/%m/%Y às %H:%M')
+        now_br = datetime.now(SAO_PAULO_TZ).strftime('%d/%m/%Y Ã s %H:%M')
         
         html_content = f"""
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #1a1a1a; color: #ffffff;">
             <div style="text-align: center; padding: 20px; border-bottom: 2px solid #D4AF37;">
-                <h1 style="color: #D4AF37; margin: 0;">Método L.O</h1>
-                <p style="color: #888; margin-top: 10px;">💰 Pagamento Confirmado!</p>
+                <h1 style="color: #D4AF37; margin: 0;">MÃ©todo L.O</h1>
+                <p style="color: #888; margin-top: 10px;">ðŸ’° Pagamento Confirmado!</p>
             </div>
             
             <div style="padding: 30px 20px;">
-                <h2 style="color: #00ff95; margin-bottom: 20px;">✅ Novo Pagamento Recebido!</h2>
+                <h2 style="color: #00ff95; margin-bottom: 20px;">âœ… Novo Pagamento Recebido!</h2>
                 
                 <table style="width: 100%; border-collapse: collapse;">
                     <tr>
@@ -1420,7 +1600,7 @@ async def send_payment_notification(user_email: str, user_name: str, plan_type: 
                     </tr>
                     <tr>
                         <td style="padding: 10px; border-bottom: 1px solid #333; color: #888;">Nome:</td>
-                        <td style="padding: 10px; border-bottom: 1px solid #333; color: #fff;">{user_name or 'Não informado'}</td>
+                        <td style="padding: 10px; border-bottom: 1px solid #333; color: #fff;">{user_name or 'NÃ£o informado'}</td>
                     </tr>
                     <tr>
                         <td style="padding: 10px; border-bottom: 1px solid #333; color: #888;">Plano:</td>
@@ -1438,7 +1618,7 @@ async def send_payment_notification(user_email: str, user_name: str, plan_type: 
             </div>
             
             <div style="text-align: center; padding: 20px; border-top: 1px solid #333; color: #666; font-size: 12px;">
-                <p>Este é um email automático do sistema Método L.O</p>
+                <p>Este Ã© um email automÃ¡tico do sistema MÃ©todo L.O</p>
             </div>
         </div>
         """
@@ -1446,7 +1626,7 @@ async def send_payment_notification(user_email: str, user_name: str, plan_type: 
         params = {
             "from": SENDER_EMAIL,
             "to": [ADMIN_EMAIL],
-            "subject": f"💰 Pagamento Confirmado - R$ {amount:.2f} - {user_email}",
+            "subject": f"ðŸ’° Pagamento Confirmado - R$ {amount:.2f} - {user_email}",
             "html": html_content
         }
         
@@ -1466,7 +1646,7 @@ async def check_payment_status(external_reference: str, request: Request):
     result = sb.table('payment_attempts').select('*').eq('external_reference', external_reference).execute()
     
     if not result.data:
-        raise HTTPException(status_code=404, detail="Pagamento não encontrado")
+        raise HTTPException(status_code=404, detail="Pagamento nÃ£o encontrado")
     
     payment = result.data[0]
     

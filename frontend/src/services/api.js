@@ -213,6 +213,45 @@ export const adminApi = {
     return apiRequest(`/admin/blacklist/${blacklistId}`, {
       method: "DELETE",
     });
+  },listStrategies: async () => {
+    return apiRequest("/strategies");
+  },
+  createStrategy: async (data) => {
+    return apiRequest("/strategies", { method: "POST", body: JSON.stringify(data) });
+  },
+  updateStrategy: async (strategyId, data) => {
+    return apiRequest(`/strategies/${strategyId}`, { method: "PUT", body: JSON.stringify(data) });
+  },
+  deleteStrategy: async (strategyId) => {
+    return apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
+  },
+
+  // List strategies
+  listStrategies: async () => {
+    return apiRequest("/strategies");
+  },
+
+  // Create strategy
+  createStrategy: async (data) => {
+    return apiRequest("/strategies", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // Update strategy
+  updateStrategy: async (strategyId, data) => {
+    return apiRequest(`/strategies/${strategyId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // Delete strategy
+  deleteStrategy: async (strategyId) => {
+    return apiRequest(`/strategies/${strategyId}`, {
+      method: "DELETE",
+    });
   },
 };
 
@@ -223,6 +262,7 @@ export const healthApi = {
     return apiRequest("/health");
   },
 };
+
 
 // Google OAuth URL generator
 // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH

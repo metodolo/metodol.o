@@ -23,6 +23,7 @@ export const AuthProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [sessionKicked, setSessionKicked] = useState(false);
+  const [accountBlocked, setAccountBlocked] = useState(false);
   
   // Ref to track if we're logged in (for intervals)
   const isLoggedInRef = useRef(false);
@@ -50,6 +51,9 @@ export const AuthProvider = ({ children }) => {
       isLoggedInRef.current = true;
       return true;
     } catch (err) {
+      if (err?.response?.status === 403 || err?.message?.includes("desativada") || err?.message?.includes("bloqueado")) {
+        setAccountBlocked(true);
+      }
       forceLogout();
       return false;
     }
@@ -72,7 +76,7 @@ export const AuthProvider = ({ children }) => {
     init();
   }, [checkAuth]);
 
-  // Session validation interval (every 3 seconds) - to detect login from another device quickly
+  // Session validation interval (every 15 seconds)
   useEffect(() => {
     if (!user) return;
 
@@ -81,36 +85,26 @@ export const AuthProvider = ({ children }) => {
       
       try {
         const result = await authApi.validateSession();
-        console.log("Session validation result:", result);
         
         if (!result.valid) {
-          console.log("Session invalid, reason:", result.reason);
           setError(result.message || "Sua conta foi conectada em outro dispositivo");
           setSessionKicked(true);
           forceLogout();
-          // Redirect to login
           window.location.href = "/login";
         }
       } catch (err) {
-        console.error("Session validation error:", err);
-        // Any error means session is invalid
-        setError("Sua sessão foi encerrada");
-        setSessionKicked(true);
-        forceLogout();
-        window.location.href = "/login";
+        // Network error - don't logout, just skip this check
+        console.warn("Session check failed, will retry");
       }
     };
 
-    // Check immediately
     validateSession();
-
-    // Then every 3 seconds for quick detection
-    const sessionInterval = setInterval(validateSession, 3000);
+    const sessionInterval = setInterval(validateSession, 15000);
 
     return () => clearInterval(sessionInterval);
   }, [user, forceLogout]);
 
-  // Heartbeat interval (30 seconds) - for usage tracking
+  // Heartbeat interval (60 seconds) - for usage tracking
   useEffect(() => {
     if (!user) return;
 
@@ -135,15 +129,12 @@ export const AuthProvider = ({ children }) => {
           });
         }
       } catch (err) {
-        console.error("Heartbeat error:", err);
+        // Network error - skip this heartbeat
       }
     };
 
-    // Send immediately
     sendHeartbeat();
-
-    // Then every 30 seconds
-    const interval = setInterval(sendHeartbeat, 30000);
+    const interval = setInterval(sendHeartbeat, 60000);
 
     return () => clearInterval(interval);
   }, [user, forceLogout]);
@@ -174,6 +165,10 @@ export const AuthProvider = ({ children }) => {
     }
   }, [user]);
 
+  const clearAccountBlocked = useCallback(() => {
+    setAccountBlocked(false);
+  }, []);
+
   const value = {
     user,
     subscription,
@@ -185,11 +180,13 @@ export const AuthProvider = ({ children }) => {
     isAdmin: user?.role === "admin",
     mustChangePassword,
     sessionKicked,
+    accountBlocked,
     login,
     logout,
     checkAuth,
     setError,
     clearMustChangePassword,
+    clearAccountBlocked,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

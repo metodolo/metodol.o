@@ -23,15 +23,15 @@ html {
     zoom: 1.0;
 }
 
-/* Desktop: increase size */
+/* Desktop: increase size (only vertical mode) */
 @media (min-width: 768px) {
-    html {
+    html:not(.mode-horizontal) {
         zoom: 1.15;
     }
 }
 
 @media (min-width: 1024px) {
-    html {
+    html:not(.mode-horizontal) {
         zoom: 1.25;
     }
 }
@@ -217,12 +217,67 @@ body {
     width: 100%;
     text-align: center;
     display: block;
+    border: 1px solid transparent;
+    box-sizing: border-box;
 }
 
 .tag-alto { background: #ff00ff !important; color: #fff !important; }
 .tag-baixo { background: #00ffff !important; color: #000 !important; }
+.tag-medio { background: #1a3a6b !important; color: #fff !important; }
 .tag-par { color: #00d9ff; border: 1px solid #00d9ff; }
 .tag-impar { color: #ff9100; border: 1px solid #ff9100; }
+.tag-zero { color: #00ff41; border: 1px solid #00ff41; }
+
+/* Blinking gold for repeated numbers */
+@keyframes gold-blink {
+  0%, 100% { box-shadow: 0 0 4px #D4AF37; border-color: #D4AF37; }
+  50% { box-shadow: 0 0 16px #D4AF37, 0 0 30px rgba(212,175,55,0.5); border-color: #fff; }
+}
+.blink-gold {
+  animation: gold-blink 1s ease-in-out infinite;
+  border: 2px solid #D4AF37 !important;
+}
+
+/* Gatilho signal pulse */
+@keyframes gatilho-pulse {
+  0%, 100% { box-shadow: 0 0 6px rgba(212,175,55,0.3); }
+  50% { box-shadow: 0 0 20px rgba(212,175,55,0.6), 0 0 40px rgba(212,175,55,0.2); }
+}
+.gatilho-signal-box {
+  animation: gatilho-pulse 2s ease-in-out infinite;
+}
+
+/* Juncao scrollbar styling */
+[data-testid="juncao-card"] .overflow-y-auto::-webkit-scrollbar {
+  width: 6px;
+}
+[data-testid="juncao-card"] .overflow-y-auto::-webkit-scrollbar-track {
+  background: #222;
+  border-radius: 3px;
+}
+[data-testid="juncao-card"] .overflow-y-auto::-webkit-scrollbar-thumb {
+  background: #D4AF37;
+  border-radius: 3px;
+}
+[data-testid="juncao-card"] .overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background: #e5c44a;
+}
+
+/* FB Strategy scrollbar */
+[data-testid="fb-card"] .overflow-y-auto::-webkit-scrollbar {
+  width: 6px;
+}
+[data-testid="fb-card"] .overflow-y-auto::-webkit-scrollbar-track {
+  background: #222;
+  border-radius: 3px;
+}
+[data-testid="fb-card"] .overflow-y-auto::-webkit-scrollbar-thumb {
+  background: #D4AF37;
+  border-radius: 3px;
+}
+[data-testid="fb-card"] .overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background: #e5c44a;
+}
 
 .d1 { color: #00d9ff; border: 1px solid #00d9ff; }
 .d2 { color: #ffff00; border: 1px solid #ffff00; }
@@ -417,6 +472,38 @@ body {
 .brand-text {
     font-family: 'Playfair Display', serif;
     font-style: italic;
+}
+
+/* Horizontal mode - full screen */
+html.mode-horizontal {
+    overflow: hidden !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+}
+
+html.mode-horizontal body {
+    overflow: hidden !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+    margin: 0;
+}
+
+html.mode-horizontal #root {
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+}
+
+html.mode-horizontal .app-container {
+    max-width: 100% !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
 }
 
 /* Hide scrollbar but allow scroll */
