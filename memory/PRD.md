@@ -44,3 +44,9 @@ React + Vite, FastAPI, Supabase Auth, MongoDB
 - P2: Persist daily runs/numbers for historical analysis
 - P2: Automatic mode with external API
 - P3: Custom domain
+
+## 2026-12-02 — Sync Radar de Jogo <-> Em Construção (SinaisTab)
+- Workspace atualizado com o código mais recente do GitHub (metodolo/metodol.o, main), que tinha SinaisTab
+- Sincronização trocada de polling do localStorage (300ms) por eventos CustomEvent (add/undo/clear) entre RadarTab e SinaisTab
+- Corrige: repetidos com radar cheio, CORRIGIR/LIMPAR não sincronizavam, Construção forçava radar a 14, perda de números em cliques rápidos
+- Testado: iteration_26.json, 100% aprovado

@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend-only test of the Radar de Jogo <-> Em Construção (SinaisTab) sync through window CustomEvent. Admin login worked (no forced password change). All 9 requested scenarios passed in vertical and horizontal mode, with no page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verified": [
+    "Radar LIMPAR, then add 33,33,5: Sinais history-counter shows '3 / 2000' and the panel shows [5,33,33]",
+    "12 GIROS with radar full (12/12), add 7,7: radar stays 12/12 with both 7s on top. Sinais count goes 15 -> 17 with both 7s",
+    "Add 20,20,21 in Sinais: they appear in Radar, which stays at 12/12 (limit respected, not forced to 14)",
+    "CORRIGIR in Radar: radar 12 -> 11, Sinais 20 -> 19. CORRIGIR in Sinais: Sinais 19 -> 18, radar 11 -> 10. The last number is removed in both",
+    "LIMPAR in Radar clears both (0 / 12, 0 / 2000). LIMPAR in Sinais clears both",
+    "Rapid clicks with delay=0, 10 numbers in Radar (with repeats): both tabs hold the exact sequence, nothing lost or duplicated",
+    "Reload: both tabs keep the same numbers. localStorage radar_giros and sinais_history_2k are identical",
+    "Horizontal mode: 16 rapid numbers in Sinais give Sinais 16 and Radar 14/14 (the last 14, in order). 50 GIROS + 5,5 + CORRIGIR in Radar syncs. Sinais LIMPAR clears Radar"
+  ],
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Expected limit, not a bug: when Sinais holds more numbers than Radar's limit, CORRIGIR leaves Radar one shorter (e.g. 14 -> 13) because older numbers already dropped from Radar can't come back. Acceptable.",
+    "Minor: CustomEvent sync only works inside the same browser tab. The old localStorage approach could also sync across separate browser tabs/windows. Add a 'storage' event listener only if cross-window sync is wanted.",
+    "Already the case before this change: the radar limit (12/14/50) is not saved and goes back to 14 after reload. If the stored giros exceed 14 (50 mode), the next add trims to 14."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "None. Only the admin's local radar/sinais state in browser localStorage was used and cleared.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Both tabs reuse the data-testids btn-N, btn-undo and btn-clear. Scope selectors to [data-testid=radar-tab] or [data-testid=sinais-tab]. Radar giros-panel text includes labels (IMP/PAR...), so keep only the digit tokens. The Sinais password is stored in sessionStorage."
+}
