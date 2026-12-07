@@ -22,6 +22,7 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
     try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { return []; }
   });
   const [selectedRegions, setSelectedRegions] = useState([]);
+  const [selectedNumbers, setSelectedNumbers] = useState([]);
   const painelRef = useRef(null);
   const isHorizontal = viewMode === "horizontal";
   // Save history to localStorage
@@ -48,6 +49,7 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
     const y = window.scrollY;
     setHistory([]);
     setSelectedRegions([]);
+    setSelectedNumbers([]);
     requestAnimationFrame(() => window.scrollTo(0, y));
     if (!fromSync) emitSync("clear", undefined, "sinais");
   };
@@ -77,13 +79,19 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
     );
   };
 
-  // Get all numbers that belong to selected regions
-  const highlightedNumbers = new Set();
+  const toggleNumber = (n) => {
+    setSelectedNumbers(prev =>
+      prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n]
+    );
+  };
+
+  // Get all numbers that belong to selected regions or selected numbers
+  const highlightedNumbers = new Set(selectedNumbers);
   selectedRegions.forEach(r => {
     (REGIOES_MAPEADAS[r] || []).forEach(n => highlightedNumbers.add(n));
   });
 
-  const hasFilter = selectedRegions.length > 0;
+  const hasFilter = selectedRegions.length > 0 || selectedNumbers.length > 0;
 
   // Login screen
   if (!authenticated) {
@@ -180,7 +188,7 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
   const RegionsFilter = () => (
     <div className={`card-glass ${compact ? "!p-2" : ""}`}>
       <span className="label-accent" style={{ color: '#fff', borderColor: '#D4AF37', fontSize: compact ? '0.7rem' : '0.9rem' }}>
-        {regioesLabel} {hasFilter && `(${selectedRegions.join(', ')})`}
+        {regioesLabel} {selectedRegions.length > 0 && `(${selectedRegions.join(', ')})`}
       </span>
       <div className="grid grid-cols-3 gap-1 mt-2">
         {Object.entries(REGIOES_MAPEADAS).map(([name, nums]) => {
@@ -212,7 +220,7 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
       </div>
       {hasFilter && (
         <button
-          onClick={() => setSelectedRegions([])}
+          onClick={() => { setSelectedRegions([]); setSelectedNumbers([]); }}
           className="w-full mt-2 py-1 text-xs text-gray-400 hover:text-white border border-[#333] rounded-lg hover:border-[#555] transition-colors"
           data-testid="clear-filter"
         >
@@ -232,6 +240,21 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
           {history.length} / 2000
         </span>
       </div>
+      {selectedNumbers.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-2" data-testid="selected-numbers-counts">
+          {selectedNumbers.map(n => (
+            <button
+              key={n}
+              onClick={() => toggleNumber(n)}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-lg border-2 border-[#D4AF37] bg-[rgba(212,175,55,0.15)] text-xs font-bold text-white"
+              data-testid={`selected-number-count-${n}`}
+            >
+              <span className="inline-flex items-center justify-center rounded-full" style={{ background: getBgColor(n), width: 20, height: 20, fontSize: '0.65rem' }}>{n}</span>
+              <span className="text-[#D4AF37]">{history.filter(x => x === n).length}x</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={painelRef}
         className="flex flex-row flex-wrap gap-1 bg-[rgba(17,17,17,0.5)] border border-[#444] rounded-xl p-2 max-h-[500px] overflow-y-auto"
@@ -249,7 +272,8 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
             return (
               <div
                 key={idx}
-                className="inline-flex items-center justify-center rounded-full text-white font-bold transition-all"
+                onClick={() => toggleNumber(n)}
+                className="inline-flex items-center justify-center rounded-full text-white font-bold transition-all cursor-pointer"
                 style={{
                   background: getBgColor(n),
                   width: compact ? 30 : 36,
@@ -280,7 +304,7 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
         </div>
         <div className="flex flex-col gap-1 min-h-0 overflow-y-auto" style={{ flex: 1, minWidth: 0, scrollbarWidth: 'thin', scrollbarColor: '#D4AF37 #111' }}>
           <RegionsFilter />
-          <HistoryPanel />
+          {HistoryPanel()}
         </div>
       </div>
     );
@@ -292,7 +316,7 @@ const SinaisTab = ({ viewMode = "vertical" }) => {
       <Keyboard />
       <ActionButtons />
       <RegionsFilter />
-      <HistoryPanel />
+      {HistoryPanel()}
     </div>
   );
 };

@@ -50,3 +50,7 @@ React + Vite, FastAPI, Supabase Auth, MongoDB
 - Sincronização trocada de polling do localStorage (300ms) por eventos CustomEvent (add/undo/clear) entre RadarTab e SinaisTab
 - Corrige: repetidos com radar cheio, CORRIGIR/LIMPAR não sincronizavam, Construção forçava radar a 14, perda de números em cliques rápidos
 - Testado: iteration_26.json, 100% aprovado
+
+## 2026-12-07 — Em Construção: marcar números no histórico
+- Clicar numa bolinha do histórico (2000) acende todos os iguais; clicar de novo apaga; vários números juntos; combina com regiões
+- Contagem "Nx" de cada número marcado acima do histórico (clicável para desmarcar); LIMPAR FILTRO e LIMPAR também desmarcam
